@@ -73,7 +73,7 @@ mktxp/
 │   └── dispatch.py          # Delegating CLI command router (MKTXPDispatcher)
 │
 ├── diag/                    # Dynamic Diagnostic Domain Engine
-│   ├── registry.py          # DiagRegistry for automatic command discovery
+│   ├── registry.py          # DiagRegistry for centralized handler registration
 │   ├── base.py              # BaseDiagHandler ABC interface
 │   ├── wireless.py          # Wireless & CAPsMAN diagnostic domain (-cc, -wc)
 │   ├── dhcp.py              # DHCP leases diagnostic domain (-dc)
@@ -83,7 +83,7 @@ mktxp/
 │   └── netwatch.py          # Netwatch ICMP monitoring diagnostic domain (-nw)
 │
 ├── exporter/                # Dedicated Prometheus Exporter Package
-│   ├── app.py               # Server daemon manager & thread lifecycle
+│   ├── server.py            # Server daemon manager & thread lifecycle
 │   ├── router.py            # MetricsRouter (/metrics and /probe dispatcher)
 │   └── middleware.py        # PrometheusHeadersDeduplicatingMiddleware
 │
@@ -118,27 +118,28 @@ Instead of hardcoding flags in a central parser, each diagnostic domain (`wirele
 
 ```python
 class BaseDiagHandler(ABC):
-    @property
+    name: str = ""
+    cmd_flags: List[str] = []
+
     @abstractmethod
-    def command_name(self) -> str:
-        """Domain name (e.g. 'wireless', 'dhcp')."""
+    def register_diag_cmd(self, parser_group) -> None:
+        """Register the diagnostic command switch (e.g. -cc, -dc)."""
+        pass
+
+    def register_filter_options(self, parser) -> None:
+        """Register specialized filter arguments (e.g. --low-signal, --unidentified)."""
         pass
 
     @abstractmethod
-    def register_arguments(self, parser) -> None:
-        """Attach domain-specific CLI flags."""
-        pass
-
-    @abstractmethod
-    def execute(self, router_entry, args: dict, diag_conf: dict) -> None:
+    def execute(self, router_entry, args: dict) -> None:
         """Fetch data, apply filters, and render tables."""
         pass
 ```
 
-`DiagRegistry` discovers handlers dynamically. Adding a new diagnostic feature now requires writing one self-contained handler file and registering it, touching zero shared dispatch code.
+The registry registers each handler's commands and filters with the CLI parser. Adding a new diagnostic feature now requires writing one self-contained handler file and registering it, touching zero shared dispatch code.
 
 ### 3. Standalone Exporter Package (`mktxp.exporter`)
-The Prometheus daemon was extracted into its own package (`app.py`, `router.py`, `middleware.py`), isolating HTTP server worker threads, `/probe` routing, and Prometheus header deduplication from CLI logic.
+The Prometheus daemon was extracted into its own package (`server.py`, `router.py`, `middleware.py`), isolating HTTP server worker threads, `/probe` routing, and Prometheus header deduplication from CLI logic.
 
 ---
 
