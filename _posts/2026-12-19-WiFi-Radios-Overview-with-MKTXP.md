@@ -91,12 +91,13 @@ $ mktxp diag -en MKT-CORE -wr --eirp --sort tx_power
 |   interface   |       bssid       |    ssid     | band |  channel   | width  |    tx_power    | clients |   state    |
 +===============+===================+=============+======+============+========+================+=========+============+
 | AP-East-5G    | 02:00:00:00:03:03 | CorpWiFi-5G |  5g  | 136 (5680) | 80 MHz | ~30 dBm (25+5) |    4    |  running   |
+| AP-Patio-5G   | 02:00:00:00:05:01 | CorpWiFi-5G |  5g  | 100 (5500) | 80 MHz |  24 dBm (18+6) |    3    |  running   |
 | AP-Main-5G    | 02:00:00:00:01:03 | CorpWiFi-5G |  5g  |  52 (5260) | 80 MHz |     23 dBm     |    6    | running-ap |
 | AP-Office-5G  | 02:00:00:00:04:01 | CorpWiFi-5G |  5g  |  36 (5180) | 80 MHz | ~23 dBm (18+5) |    9    |  running   |
 | AP-Lobby-2G-2 | 02:00:00:00:02:02 |  CorpWiFi   |  2g  |  6 (2437)  | 20 MHz | ~19 dBm (15+4) |   14    |  running   |
 | AP-Main-2G-2  | 02:00:00:00:01:02 |  CorpWiFi   |  2g  |  1 (2412)  | 20 MHz |     18 dBm     |   16    | running-ap |
 +---------------+-------------------+-------------+------+------------+--------+----------------+---------+------------+
-Total WiFi radios: 5 (Clients: 49)
+Total WiFi radios: 6 (Clients: 52)
 ```
 
 With `--eirp`, `AP-Office-5G` (`18` conducted + `5` dBi = `~23 dBm`) immediately lines up with `AP-Main-5G` (`23 dBm`), and `AP-Lobby-2G-2` (`15+4` = `~19 dBm`) lines up with `AP-Main-2G-2` (`18 dBm`), while `AP-East-5G` on DFS channel 136 stands out at `~30 dBm (25+5)`.
