@@ -21,9 +21,9 @@ Putting the entire radio table into a single read-only command was the obvious n
 
 ---
 
-## `mktxp diag -wr` (`--wifi-radios`)
+## Behold: `mktxp diag -wr` (`--wifi-radios`)
 
-Running `-wr` against a CAPsMAN controller (or any standalone RouterOS AP) lays out every AP radio and virtual AP in one table:
+A new diagnostic domain for inspecting WiFi APs across a CAPsMAN controller or standalone RouterOS router in one shot:
 
 ```bash
 $ mktxp diag -en MKT-CORE -wr
@@ -84,9 +84,13 @@ $ mktxp diag -en MKT-CORE -wr --band 5g --running-only
 
 ## Getting It
 
-`-wr` / `--wifi-radios` is in `mktxp` `main` (and upcoming `2.2.1`):
+`-wr` / `--wifi-radios` is in `mktxp` `main` and will ship in **MKTXP 2.2.1** on PyPI:
 
 ```bash
+# Try it from main right now
+$ pipx install --force git+https://github.com/akpw/mktxp.git
+
+# Or upgrade via PyPI once 2.2.1 is out
 $ pipx upgrade mktxp
 # or
 $ pip install --upgrade mktxp
