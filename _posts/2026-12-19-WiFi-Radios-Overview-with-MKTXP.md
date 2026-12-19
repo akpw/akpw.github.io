@@ -1,6 +1,6 @@
 ---
 layout: post
-title: "Mapping Your WiFi APs with MKTXP (-wr)"
+title: "Mapping WiFi APs with MKTXP (-wr)"
 date: 2026-12-19
 categories: articles
 tags: [MKTXP, MikroTik, RouterOS, Python, Diagnostics, WiFi, CAPsMAN, CLI Tools, Networking]
