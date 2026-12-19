@@ -67,9 +67,44 @@ $ mktxp diag -en MKT-CORE -wr --sort interface
 
 # Check active 5 GHz channels only
 $ mktxp diag -en MKT-CORE -wr --band 5g --running-only
+
+# Estimate EIRP on /interface/wifi radios alongside legacy CAPsMAN
+$ mktxp diag -en MKT-CORE -wr --eirp --sort tx_power
 ```
 
 `--sort` supports every column: `interface`, `bssid`, `ssid`, `band`, `channel` (default), `width`, `tx_power` (descending), `clients` (descending), and `state`.
+
+---
+
+## Comparing Mixed Legacy and Modern APs (`--eirp`)
+
+On a mixed MikroTik network running both legacy `/caps-man` (`running-ap`) and modern RouterOS 7 `/interface/wifi` (`running`), raw `tx_power` numbers can look misleadingly uneven. `/interface/wifi` reports **conducted TX power** before antenna gain (e.g., `15 dBm` on 2.4 GHz, `18 dBm` on 5 GHz UNII-1), while legacy `/caps-man` displays RouterOS-reported channel power (`18 dBm` / `23 dBm`).
+
+Passing `--eirp` reads `/interface/wifi/radio` to add effective antenna gain to `/interface/wifi` rows, making mixed-fleet power tuning much easier to read:
+
+```bash
+$ mktxp diag -en MKT-CORE -wr --eirp --sort tx_power
+```
+
+```text
++---------------+-------------------+-------------+------+------------+--------+----------------+---------+------------+
+|   interface   |       bssid       |    ssid     | band |  channel   | width  |    tx_power    | clients |   state    |
++===============+===================+=============+======+============+========+================+=========+============+
+| AP-East-5G    | 02:00:00:00:03:03 | CorpWiFi-5G |  5g  | 136 (5680) | 80 MHz | ~30 dBm (25+5) |    4    |  running   |
+| AP-Main-5G    | 02:00:00:00:01:03 | CorpWiFi-5G |  5g  |  52 (5260) | 80 MHz |     23 dBm     |    6    | running-ap |
+| AP-Office-5G  | 02:00:00:00:04:01 | CorpWiFi-5G |  5g  |  36 (5180) | 80 MHz | ~23 dBm (18+5) |    9    |  running   |
+| AP-Lobby-2G-2 | 02:00:00:00:02:02 |  CorpWiFi   |  2g  |  6 (2437)  | 20 MHz | ~19 dBm (15+4) |   14    |  running   |
+| AP-Main-2G-2  | 02:00:00:00:01:02 |  CorpWiFi   |  2g  |  1 (2412)  | 20 MHz |     18 dBm     |   16    | running-ap |
++---------------+-------------------+-------------+------+------------+--------+----------------+---------+------------+
+Total WiFi radios: 5 (Clients: 49)
+```
+
+With `--eirp`, `AP-Office-5G` (`18` conducted + `5` dBi = `~23 dBm`) immediately lines up with `AP-Main-5G` (`23 dBm`), and `AP-Lobby-2G-2` (`15+4` = `~19 dBm`) lines up with `AP-Main-2G-2` (`18 dBm`), while `AP-East-5G` on DFS channel 136 stands out at `~30 dBm (25+5)`.
+
+The formatting also signals how each `/interface/wifi` value was derived:
+- `24 dBm (18+6)` — explicit `antenna-gain` configured on the interface (`>=` hardware `min-antenna-gain`).
+- `~23 dBm (18+5)` — lower-bound estimate from hardware `min-antenna-gain` when `antenna-gain` is unset (matches actual EIRP on integrated-antenna APs).
+- `18 dBm (tx)` — raw conducted TX power when neither gain value is reported.
 
 ---
 
@@ -79,6 +114,7 @@ $ mktxp diag -en MKT-CORE -wr --band 5g --running-only
 - **Unified across RouterOS WiFi stacks:** collects from `/interface/wifi` (RouterOS 7.13+ / CAPsMAN v2), `/interface/wifiwave2` (RouterOS 7.x prior to 7.13), `/caps-man/interface` (legacy CAPsMAN v1, resolving SSIDs via `/caps-man/configuration` and inheriting master channels for virtual APs), and `/interface/wireless` (deduplicating BSSIDs already owned by `/caps-man/interface`).
 - **Station interfaces excluded by default:** client/uplink radios (`station`, `station-bridge`, etc.) are omitted by default so a station's own MAC is not mistaken for a broadcast BSSID. Passing `--include-stations` includes them explicitly, marked as `station (<state>)` with the connected AP's BSSID from `monitor` instead of the station MAC.
 - **CAPsMAN vs. individual APs:** on a CAPsMAN network, running `-wr` against the controller gives the full managed AP overview in one call; querying an individual CAP is useful for local/unmanaged interfaces such as a station uplink (`--include-stations`).
+- **Conducted TX vs. EIRP (`--eirp`):** `/interface/wifi` reports conducted TX power before antenna gain, whereas legacy `/caps-man` displays RouterOS-reported channel power directly. Passing `--eirp` adds effective antenna gain from `/interface/wifi/radio` (`24 dBm (18+6)` for explicit `antenna-gain`, `~23 dBm (18+5)` when estimated from the hardware `min-antenna-gain` floor, or `18 dBm (tx)` if no gain is reported).
 
 ---
 
