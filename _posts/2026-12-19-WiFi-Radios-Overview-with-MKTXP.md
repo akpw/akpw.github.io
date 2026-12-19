@@ -1,30 +1,29 @@
 ---
 layout: post
-title: "Mapping Your WiFi Fleet in One Command with MKTXP (-wr)"
+title: "Mapping Your WiFi APs with MKTXP (-wr)"
 date: 2026-12-19
 categories: articles
 tags: [MKTXP, MikroTik, RouterOS, Python, Diagnostics, WiFi, CAPsMAN, CLI Tools, Networking]
 ---
 
-In the [previous post](https://akpw.github.io/articles/2026/09/06/MKTXP-2.0-Live-CLI-Diagnostics.html), we walked through `mktxp diag` for answering live network questions from the terminal — finding sticky clients with `-cc`/`-wc`, surfacing unidentified DHCP leases with `-dc`, catching degraded Ethernet/SFP links with `-im`, and so on.
+The [previous post](https://akpw.github.io/articles/2026/09/06/MKTXP-2.0-Live-CLI-Diagnostics.html) covered `mktxp diag` for live RouterOS troubleshooting from the terminal — sticky wireless clients (`-cc`/`-wc`), unidentified DHCP leases (`-dc`), degraded Ethernet/SFP links (`-im`), and firewall address lists (`-al`).
 
-The other day I was doing a round of WiFi optimizations across a multi-AP MikroTik setup and noticed a gap.
+The other day, during a round of WiFi tuning with a desktop scanner, a few practical annoyances came up immediately:
 
-I had a desktop WiFi scanner open (showing every beacon in the air: BSSID, SSID, RSSI, channel, width, standard), and immediately ran into the usual multi-AP headache:
+- **Blank or stale AP names next to BSSIDs:** when several APs broadcast the same SSIDs across virtual interfaces, a scanner shows a wall of MAC addresses and it is not obvious which physical router or virtual AP owns a given BSSID.
+- **Channel and width overlap:** spotting two nearby APs sitting on the same 2.4 GHz channel, or a 160 MHz / 80 MHz 5 GHz channel stepping on another AP, means cross-referencing live channels across the whole fleet.
+- **Imbalanced TX power and client load:** one AP shouting at 30 dBm with 24 clients while an adjacent AP sits at 15 dBm with 3 is easy to miss when looking at one radio at a time.
+- **Missing 5 GHz beacons from station uplinks:** an AP whose 5 GHz radio runs in station mode as a wireless backhaul will not show up in an AP scanner at all — easy to mistake for a dead radio until checking the router directly.
 
-- Half the rows broadcast the same SSIDs across 2.4 GHz and 5 GHz, and a few BSSIDs show up with blank or stale AP names.
-- Some APs are running RouterOS 7's newer `/interface/wifi` (CAPsMAN v2), while older hardware in the same house is still on legacy `/caps-man/interface` (`wireless`).
-- One AP has a 5 GHz radio acting as a station uplink rather than an AP, so it doesn't show up as a 5 GHz beacon at all.
+`mktxp diag -cc -in` helps once the interface name is already known, and WinBox has all of this after clicking through `/interface/wifi`, `/caps-man/interface`, `/caps-man/configuration`, and individual monitor windows. Still, it takes several commands or tabs just to map BSSID → interface → channel, width, TX power, and client count.
 
-`mktxp diag -cc -in` helps once you already know which interface you're looking for, and WinBox has all the answers if you click through `/interface/wifi`, `/caps-man/interface`, `/caps-man/configuration`, and a few monitor tabs. Still, it takes multiple commands and windows just to answer a simple question: *which router owns this BSSID, what channel and width is it actually running on, and how many clients are on it right now?*
-
-So why not have the entire radio picture laid out in a single command?
+Putting the entire radio table into a single read-only command was the obvious next step.
 
 ---
 
-## Behold: `mktxp diag -wr` (`--wifi-radios`)
+## `mktxp diag -wr` (`--wifi-radios`)
 
-Pointing `-wr` at a CAPsMAN controller (or any standalone RouterOS AP) pulls every AP radio and virtual AP into one table — BSSID, SSID, band, channel/frequency, channel width, TX power, active client count, and state:
+Running `-wr` against a CAPsMAN controller (or any standalone RouterOS AP) lays out every AP radio and virtual AP in one table:
 
 ```bash
 $ mktxp diag -en MKT-CORE -wr
@@ -47,62 +46,52 @@ $ mktxp diag -en MKT-CORE -wr
 Total WiFi radios: 9 (Clients: 64)
 ```
 
-By default, radios are ordered by band and channel, which immediately shows your 2.4 GHz (`1 / 6 / 11`) and 5 GHz channel plan side by side — along with any accidental channel overlap, mismatched TX power, or overloaded AP.
+Default sorting is by band and channel, which puts the 2.4 GHz (`1 / 6 / 11`) and 5 GHz channel layout directly in order so overlaps, wide channels, and TX power mismatches stand out right away.
 
 ---
 
-## Everyday Queries: BSSID Lookups, Sorting, and Filtering
+## BSSID Lookups, Sorting, and Filtering
 
-Because `-wr` plugs into the same `mktxp diag` filter pipeline, a few quick flags turn it into an instant companion to any WiFi scanner:
+`-wr` uses the same filter pipeline as the rest of `mktxp diag`:
 
 ```bash
-# Identify which AP owns a mystery BSSID seen in a WiFi scanner
+# Identify which AP owns a BSSID seen in a WiFi scanner
 $ mktxp diag -en MKT-CORE -wr -in 02:00:00:00:03:01
 
-# See which radios carry the most clients right now
+# Sort by active client count (descending)
 $ mktxp diag -en MKT-CORE -wr --sort clients
 
 # Group by SSID or interface name
 $ mktxp diag -en MKT-CORE -wr --sort ssid
 $ mktxp diag -en MKT-CORE -wr --sort interface
 
-# Audit active 5 GHz channels only
+# Check active 5 GHz channels only
 $ mktxp diag -en MKT-CORE -wr --band 5g --running-only
 ```
 
-`--sort` accepts any column in the table: `interface`, `bssid`, `ssid`, `band`, `channel` (default), `width`, `tx_power` (descending), `clients` (descending), and `state`.
+`--sort` supports every column: `interface`, `bssid`, `ssid`, `band`, `channel` (default), `width`, `tx_power` (descending), `clients` (descending), and `state`.
 
 ---
 
-## Under the Hood: Read-Only and Mixed-Fleet Safe
+## Implementation Notes
 
-A few design details matter when you run this against a live network:
-
-1. **Zero RF scanning, zero dropped clients:** `-wr` only uses read-only `print` and `monitor once` API queries (addressing each interface by `.id`). It never invokes `/interface/wifi/scan` or `/interface/wireless/scan`, so connected clients are completely unaffected.
-2. **Works across all four RouterOS WiFi stacks:**
-   - `/interface/wifi` (RouterOS 7.13+ and CAPsMAN v2)
-   - `/interface/wifiwave2` (RouterOS 7.x prior to 7.13)
-   - `/caps-man/interface` (legacy CAPsMAN v1 — resolving SSIDs from `/caps-man/configuration` and inheriting active channel info from master interfaces for virtual APs)
-   - `/interface/wireless` (standalone legacy wireless — automatically deduplicating BSSIDs already reported authoritatively by `/caps-man/interface` on the same router)
-3. **Station interfaces aren't mislabeled as APs:** Station-mode interfaces (wireless uplinks/bridges) are excluded by default so a client radio's own MAC address is never confused with a broadcast BSSID. Pass `--include-stations` when you *do* want to inspect them alongside APs — they show up clearly marked as `station (<state>)` with the connected AP's BSSID rather than their own MAC.
-
-> **Tip:** On CAPsMAN deployments, run `-wr` against your **CAPsMAN controller** for a single-table view of all managed APs with live channels, SSIDs, and client counts. Query individual CAPs directly when you want to inspect local/unmanaged interfaces (like a station uplink with `--include-stations`).
+- **Strictly read-only (no RF scans):** `-wr` only runs `print` and `monitor once` (addressing interfaces by `.id`). It never triggers `/interface/wifi/scan` or `/interface/wireless/scan`, so active clients are never interrupted.
+- **Unified across RouterOS WiFi stacks:** collects from `/interface/wifi` (RouterOS 7.13+ / CAPsMAN v2), `/interface/wifiwave2` (RouterOS 7.x prior to 7.13), `/caps-man/interface` (legacy CAPsMAN v1, resolving SSIDs via `/caps-man/configuration` and inheriting master channels for virtual APs), and `/interface/wireless` (deduplicating BSSIDs already owned by `/caps-man/interface`).
+- **Station interfaces excluded by default:** client/uplink radios (`station`, `station-bridge`, etc.) are omitted by default so a station's own MAC is not mistaken for a broadcast BSSID. Passing `--include-stations` includes them explicitly, marked as `station (<state>)` with the connected AP's BSSID from `monitor` instead of the station MAC.
+- **CAPsMAN vs. individual APs:** on a CAPsMAN network, running `-wr` against the controller gives the full managed AP overview in one call; querying an individual CAP is useful for local/unmanaged interfaces such as a station uplink (`--include-stations`).
 
 ---
 
-## Try It Out
+## Getting It
 
-`-wr` / `--wifi-radios` is in `mktxp` `main` (and upcoming `2.2.1` release):
+`-wr` / `--wifi-radios` is in `mktxp` `main` (and upcoming `2.2.1`):
 
 ```bash
-# Upgrade via pipx or pip
 $ pipx upgrade mktxp
 # or
 $ pip install --upgrade mktxp
 ```
 
-Point `mktxp diag -en <router> -wr` at your CAPsMAN controller or AP and see your entire WiFi layout in one shot.
-
 ---
 
-*For the full diagnostics reference, filters, and configuration options, visit the [MKTXP Diagnostics Guide](https://github.com/akpw/mktxp/blob/main/docs/diagnostics.md) or the [MKTXP GitHub Repository](https://github.com/akpw/mktxp).*
+*For the full diagnostics reference and filter options, see the [MKTXP Diagnostics Guide](https://github.com/akpw/mktxp/blob/main/docs/diagnostics.md) or the [MKTXP GitHub Repository](https://github.com/akpw/mktxp).*
